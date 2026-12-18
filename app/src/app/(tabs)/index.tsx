@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { BabySwitcher } from '@/components/BabySwitcher';
+import { SyncBadge } from '@/components/SyncBadge';
 import { useNow } from '@/components/useNow';
 import { BabyAvatar, Button, Card, EmptyState, H1, H2, Muted, P, Row, Screen, Tile } from '@/components/ui';
 import { actualAgeDays, correctedAgeDays, describeAge, isPreterm } from '@/lib/age';
@@ -63,6 +64,10 @@ export default function Home() {
 
   return (
     <Screen>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <Muted style={{ fontFamily: fonts.bodyBold }}>{greeting(now)} 👋</Muted>
+        <SyncBadge />
+      </Row>
       <BabySwitcher />
       <Row>
         <BabyAvatar baby={baby} size={60} />
@@ -157,4 +162,12 @@ function Stat({ n, label }: { n: string; label: string }) {
       <Muted>{label}</Muted>
     </View>
   );
+}
+
+function greeting(d: Date) {
+  const h = d.getHours();
+  if (h < 5) return 'Night shift';
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
 }

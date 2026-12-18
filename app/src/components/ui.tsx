@@ -73,7 +73,9 @@ export function Card({
   style?: StyleProp<ViewStyle>;
   onPress?: () => void;
 }) {
-  const body = <View style={[styles.card, { backgroundColor: color }, style]}>{children}</View>;
+  const body = (
+    <View style={[styles.card, { backgroundColor: color }, color === colors.card && styles.cardOutlined, style]}>{children}</View>
+  );
   if (!onPress) return body;
   return (
     <Pressable onPress={() => { tap(); onPress(); }} style={({ pressed }) => pressed && { opacity: 0.85 }}>
@@ -95,6 +97,7 @@ export function Button({
   disabled,
   style,
   color,
+  textColor,
 }: {
   title: string;
   onPress: () => void;
@@ -103,22 +106,25 @@ export function Button({
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   color?: string;
+  textColor?: string;
 }) {
   const bg =
     variant === 'primary' ? color ?? colors.primary
     : variant === 'soft' ? color ?? colors.primarySoft
     : variant === 'danger' ? colors.danger
     : 'transparent';
-  const fg = variant === 'primary' || variant === 'danger' ? colors.white : colors.primaryDark;
+  const fg = textColor ?? (variant === 'primary' || variant === 'danger' ? colors.white : colors.primaryDark);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
+      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={() => { tap(); onPress(); }}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 },
+        { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.85 : 1, transform: [{ scale: pressed && !disabled ? 0.98 : 1 }] },
+        variant === 'primary' && !disabled && styles.buttonRaised,
         variant === 'ghost' && { borderWidth: 1.5, borderColor: colors.border },
         style,
       ]}
@@ -291,11 +297,19 @@ export function Divider() {
 export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.lg, paddingBottom: 48, gap: space.md },
-  h1: { fontFamily: fonts.title, fontSize: 28, color: colors.text },
+  h1: { fontFamily: fonts.title, fontSize: 28, color: colors.text, letterSpacing: 0.2 },
   h2: { fontFamily: fonts.titleMedium, fontSize: 19, color: colors.text, marginBottom: space.xs },
   p: { fontFamily: fonts.body, fontSize: 16, color: colors.text, lineHeight: 22 },
   muted: { fontFamily: fonts.body, fontSize: 14, color: colors.muted },
   card: { borderRadius: radius.lg, padding: space.lg, ...shadow },
+  cardOutlined: { borderWidth: 1, borderColor: colors.border },
+  buttonRaised: {
+    shadowColor: colors.primaryDark,
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
   button: {
     minHeight: 52,
     borderRadius: radius.pill,

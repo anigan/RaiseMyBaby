@@ -1,12 +1,25 @@
 import { Tabs } from 'expo-router';
-import { Text } from 'react-native';
-import { colors, fonts } from '@/theme';
+import { Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, fonts, radius } from '@/theme';
 
 const icon = (emoji: string) => ({ focused }: { focused: boolean }) => (
-  <Text style={{ fontSize: focused ? 26 : 22, opacity: focused ? 1 : 0.6 }}>{emoji}</Text>
+  <View
+    style={{
+      width: 48,
+      height: 30,
+      borderRadius: radius.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: focused ? colors.primarySoft : 'transparent',
+    }}
+  >
+    <Text style={{ fontSize: focused ? 21 : 19, opacity: focused ? 1 : 0.55 }}>{emoji}</Text>
+  </View>
 );
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
   return (
     <Tabs
       screenOptions={{
@@ -14,7 +27,19 @@ export default function TabsLayout() {
         tabBarActiveTintColor: colors.primaryDark,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: { fontFamily: fonts.bodyBold, fontSize: 11 },
-        tabBarStyle: { backgroundColor: colors.white, borderTopColor: colors.border, height: 64, paddingBottom: 8, paddingTop: 6 },
+        tabBarLabelPosition: 'below-icon',
+        tabBarStyle: {
+          backgroundColor: colors.white,
+          borderTopWidth: 0,
+          height: 62 + insets.bottom,
+          paddingBottom: 8 + insets.bottom,
+          paddingTop: 8,
+          shadowColor: colors.primaryDark,
+          shadowOpacity: 0.08,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: -2 },
+          elevation: 12,
+        },
         sceneStyle: { backgroundColor: colors.bg },
       }}
     >

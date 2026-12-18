@@ -5,12 +5,13 @@ import { Redirect, Stack, router, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
-import { AppState } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { maybeAutoBackup } from '@/services/backup';
+import { useAuth, watchAuth } from '@/services/auth';
 import { initNotifications } from '@/services/notifications';
 import { rescheduleAll } from '@/services/reminders';
+import { startSync, stopSync, useSync } from '@/services/sync';
 import { useStore } from '@/store';
 import { colors, fonts } from '@/theme';
 
@@ -38,32 +39,50 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({ Fredoka_500Medium, Fredoka_600SemiBold, Nunito_400Regular, Nunito_700Bold });
   const hydrated = useStore((s) => s.hydrated);
   const onboarded = useStore((s) => s.settings.onboarded);
-  const ready = (fontsLoaded || !!fontError) && hydrated;
+  const authInitializing = useAuth((s) => s.initializing);
+  const uid = useAuth((s) => s.user?.uid);
+  const syncPhase = useSync((s) => s.phase);
+  const ready = (fontsLoaded || !!fontError) && hydrated && !authInitializing;
+  const synced = !!uid && syncPhase === 'ready';
   const segments = useSegments();
+
+  useEffect(() => watchAuth(), []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (uid) startSync(uid).catch((e) => console.warn('Sync start failed', e));
+    else stopSync();
+  }, [hydrated, uid]);
 
   useEffect(() => {
     if (!ready) return;
     SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
+
+  useEffect(() => {
+    if (!synced) return;
     initNotifications()
       .then(() => rescheduleAll())
       .catch((e) => console.warn('Reminder bootstrap failed', e));
-    maybeAutoBackup();
-    const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'background') maybeAutoBackup();
-    });
-    return () => sub.remove();
-  }, [ready]);
+  }, [synced]);
 
-  useNotificationRouting(ready && onboarded);
+  useNotificationRouting(synced && onboarded);
 
   if (!ready) return null;
+  if (uid && !synced) return <Restoring />;
   const inOnboarding = segments[0] === 'onboarding';
+  const inSignIn = segments[0] === 'sign-in';
+  const redirect = !uid
+    ? inSignIn ? null : '/sign-in'
+    : !onboarded
+      ? inOnboarding ? null : '/onboarding'
+      : inSignIn ? '/' : null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <StatusBar style="dark" />
-        {!onboarded && !inOnboarding ? <Redirect href="/onboarding" /> : null}
+        {redirect ? <Redirect href={redirect} /> : null}
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: colors.bg },
@@ -74,6 +93,7 @@ export default function RootLayout() {
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="sign-in" options={{ headerShown: false, gestureEnabled: false, animation: 'fade' }} />
           <Stack.Screen name="onboarding" options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="feed" options={{ presentation: 'modal', title: 'Log a feed' }} />
           <Stack.Screen name="diaper" options={{ presentation: 'modal', title: 'Diaper change' }} />
@@ -88,5 +108,16 @@ export default function RootLayout() {
         </Stack>
       </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+/** Shown for a moment after signing in on a new phone while the account's data is fetched. */
+function Restoring() {
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 32 }}>
+      <Text style={{ fontSize: 64 }}>☁️</Text>
+      <Text style={{ fontFamily: fonts.title, fontSize: 22, color: colors.text, textAlign: 'center' }}>Getting your data ready…</Text>
+      <ActivityIndicator color={colors.primaryDark} size="large" />
+    </View>
   );
 }
