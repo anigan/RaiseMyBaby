@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Alert } from 'react-native';
 
@@ -23,13 +24,48 @@ export async function pickImage(source: 'camera' | 'library', quality = 0.7): Pr
   return r.canceled ? undefined : r.assets[0]?.uri;
 }
 
-/** Copies an image into app-private storage and returns its stored file name. */
+/** Photos are synced inside Firestore documents (1 MB limit), so keep them comfortably small. */
+const MAX_EDGE = 1280;
+const MAX_BYTES = 600_000;
+
+async function shrink(uri: string): Promise<string> {
+  const original = await ImageManipulator.manipulate(uri).renderAsync();
+  const { width, height } = original;
+  const ctx = ImageManipulator.manipulate(uri);
+  if (Math.max(width, height) > MAX_EDGE) ctx.resize(width >= height ? { width: MAX_EDGE } : { height: MAX_EDGE });
+  const out = await (await ctx.renderAsync()).saveAsync({ compress: 0.6, format: SaveFormat.JPEG });
+  return out.uri;
+}
+
+/** Shrinks an image and copies it into app-private storage; returns its stored file name. */
 export async function savePhoto(tempUri: string, id: string): Promise<string> {
   const name = `${id}.jpg`;
   const dest = new File(photoDir(), name);
   if (dest.exists) dest.delete();
-  await new File(tempUri).copy(dest);
+  let src = tempUri;
+  try {
+    src = await shrink(tempUri);
+  } catch (e) {
+    console.warn('Photo resize failed, keeping original', e);
+  }
+  await new File(src).copy(dest);
   return name;
+}
+
+export function hasPhoto(name: string): boolean {
+  return new File(photoDir(), name).exists;
+}
+
+/** Base64 of a stored photo, shrinking older full-size photos first so they fit in the cloud. */
+export async function readPhotoForUpload(name: string): Promise<string | undefined> {
+  const f = new File(photoDir(), name);
+  if (!f.exists) return undefined;
+  if ((f.size ?? 0) > MAX_BYTES) {
+    const small = new File(await shrink(f.uri));
+    f.delete();
+    await small.copy(f);
+  }
+  return f.base64();
 }
 
 export function photoUri(name: string): string {

@@ -1,21 +1,16 @@
-import { format, formatDistanceToNow } from 'date-fns';
 import Constants from 'expo-constants';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { UnitsPicker } from '@/components/UnitsPicker';
-import { BabyAvatar, Button, Card, Disclaimer, Divider, H1, H2, Muted, P, Screen, ToggleRow, tap } from '@/components/ui';
+import { BabyAvatar, Button, Card, Disclaimer, H1, H2, Muted, P, Screen, tap } from '@/components/ui';
 import { actualAgeDays, describeAge } from '@/lib/age';
 import { openExactAlarmSettings } from '@/services/alarm';
-import {
-  backupToDrive,
-  driveConfigured,
-  exportToFile,
-  importFromFile,
-  peekDriveBackup,
-  restoreFromDrive,
-  signOutGoogle,
-} from '@/services/backup';
+import { SyncBadge } from '@/components/SyncBadge';
+import { deleteAccount, hasUnsyncedChanges, signOut } from '@/services/account';
+import { SignInCancelled, useAuth } from '@/services/auth';
+import { exportToFile, importFromFile } from '@/services/backup';
 import { ensureNotificationPermission, scheduledCount, sendTestNotification } from '@/services/notifications';
 import { useStore } from '@/store';
 import { colors, fonts, space } from '@/theme';
@@ -28,6 +23,7 @@ export default function SettingsTab() {
   const updateSettings = useStore((s) => s.updateSettings);
   const [busy, setBusy] = useState<string | undefined>();
   const [pending, setPending] = useState<number | undefined>();
+  const user = useAuth((s) => s.user);
 
   useEffect(() => {
     scheduledCount().then(setPending).catch(() => undefined);
@@ -39,42 +35,46 @@ export default function SettingsTab() {
     try {
       await fn();
     } catch (e) {
-      Alert.alert('Something went wrong', errMsg(e));
+      if (!(e instanceof SignInCancelled)) Alert.alert('Something went wrong', errMsg(e));
     } finally {
       setBusy(undefined);
     }
   };
 
-  const backup = () =>
-    run('backup', async () => {
-      const at = await backupToDrive(true);
-      Alert.alert('Backed up ☁️', `Saved to your Google Drive at ${format(at, 'h:mm a')}.`);
-    });
+  const confirmSignOut = () => {
+    const unsynced = hasUnsyncedChanges();
+    Alert.alert(
+      'Sign out?',
+      unsynced
+        ? 'Some recent changes have not reached the cloud yet. If you sign out now they will be lost. Connect to the internet and wait for "Synced" first.'
+        : 'Your data stays safe in your account. Sign in again on any phone to get it back.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: unsynced ? 'Sign out anyway' : 'Sign out', style: 'destructive', onPress: () => run('signout', signOut) },
+      ],
+    );
+  };
 
-  const restore = () =>
-    run('restore', async () => {
-      const at = await peekDriveBackup();
-      if (!at) return void Alert.alert('No backup found', 'There is no backup in this Google account yet.');
-      Alert.alert(
-        'Restore from Google Drive?',
-        `Backup from ${format(at, 'd MMM yyyy, h:mm a')}. This replaces everything on this phone.`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Restore',
-            style: 'destructive',
-            onPress: () =>
-              run('restore', async () => {
-                await restoreFromDrive();
-                Alert.alert('Restored 🎉', 'Your data and reminders are back.');
-              }),
-          },
-        ],
-      );
-    });
+  const confirmDelete = () =>
+    Alert.alert(
+      'Delete your account?',
+      'This permanently deletes every baby, log, photo and setting from the cloud and this phone. It cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete everything',
+          style: 'destructive',
+          onPress: () =>
+            run('delete', async () => {
+              await deleteAccount();
+              Alert.alert('Account deleted', 'All of your data has been removed.');
+            }),
+        },
+      ],
+    );
 
   const importFile = () =>
-    Alert.alert('Import a backup file?', 'This replaces everything on this phone.', [
+    Alert.alert('Import a backup file?', 'This replaces everything in your account with the contents of the file.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Choose file',
@@ -100,6 +100,31 @@ export default function SettingsTab() {
   return (
     <Screen>
       <H1>⚙️ Settings</H1>
+
+      {user ? (
+        <Card>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            {user.photoURL ? (
+              <Image source={{ uri: user.photoURL }} style={{ width: 52, height: 52, borderRadius: 26 }} contentFit="cover" />
+            ) : (
+              <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ fontFamily: fonts.title, fontSize: 22, color: colors.primaryDark }}>
+                  {(user.name ?? user.email ?? '?').slice(0, 1).toUpperCase()}
+                </Text>
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: fonts.bodyBold, fontSize: 17, color: colors.text }} numberOfLines={1}>{user.name ?? 'Signed in'}</Text>
+              {user.email ? <Muted numberOfLines={1}>{user.email}</Muted> : null}
+            </View>
+            <SyncBadge />
+          </View>
+          <Muted style={{ marginTop: space.md }}>
+            Your data syncs to your Google account automatically. Sign in on another phone and everything comes back.
+          </Muted>
+          <Button title={busy === 'signout' ? 'Signing out…' : 'Sign out'} variant="ghost" onPress={confirmSignOut} disabled={!!busy} style={{ marginTop: space.md }} />
+        </Card>
+      ) : null}
 
       <Card color={colors.peachSoft}>
         <H2>👶 Babies</H2>
@@ -134,49 +159,29 @@ export default function SettingsTab() {
       </Card>
 
       <Card color={colors.mintSoft}>
-        <H2>☁️ Backup</H2>
-        <P>Your data lives only on this phone. Back it up to your own Google Drive (a private app folder) so you never lose it.</P>
-        {driveConfigured() ? (
-          <>
-            {settings.backupAccount ? <Muted>Signed in as {settings.backupAccount}</Muted> : null}
-            <Muted>
-              {settings.lastBackupAt
-                ? `Last backup ${formatDistanceToNow(new Date(settings.lastBackupAt), { addSuffix: true })}`
-                : 'Not backed up yet'}
-            </Muted>
-            <Button title={busy === 'backup' ? 'Backing up…' : 'Back up now'} icon="⬆️" onPress={backup} disabled={!!busy} />
-            <Button title={busy === 'restore' ? 'Restoring…' : 'Restore from Drive'} icon="⬇️" variant="soft" onPress={restore} disabled={!!busy} />
-            <ToggleRow
-              label="Auto-backup"
-              hint="Quietly backs up when you open the app (at most twice a day)."
-              value={settings.autoBackup}
-              onChange={(autoBackup) => {
-                if (autoBackup && !settings.backupAccount) {
-                  run('backup', async () => {
-                    await backupToDrive(true);
-                    updateSettings({ autoBackup: true });
-                  });
-                } else updateSettings({ autoBackup });
-              }}
-            />
-            {settings.backupAccount ? (
-              <Button title="Sign out of Google" variant="ghost" onPress={() => run('signout', signOutGoogle)} disabled={!!busy} />
-            ) : null}
-          </>
-        ) : (
-          <Muted>Google Drive backup isn&apos;t configured in this build. Use the backup file below instead.</Muted>
-        )}
-        <Divider />
-        <Button title="Save a backup file" icon="💾" variant="soft" onPress={() => run('export', exportToFile)} disabled={!!busy} />
+        <H2>🗂️ Your data</H2>
+        <Muted>Keep an extra copy as a file, or bring in a file saved by an older version of the app.</Muted>
+        <Button title={busy === 'export' ? 'Preparing…' : 'Save a copy as a file'} icon="💾" variant="soft" color={colors.white} onPress={() => run('export', exportToFile)} disabled={!!busy} style={{ marginTop: space.sm }} />
         <Button title="Import a backup file" icon="📂" variant="ghost" onPress={importFile} disabled={!!busy} />
       </Card>
 
       <Card>
         <H2>💗 About</H2>
         <P>RaiseMyBaby · v{version}</P>
-        <Muted>No accounts, no ads, no tracking. Growth charts use WHO Child Growth Standards.</Muted>
+        <Muted>No ads, no tracking. Your data is private to your account. Growth charts use WHO Child Growth Standards.</Muted>
         <Disclaimer />
       </Card>
+
+      {user ? (
+        <Button
+          title={busy === 'delete' ? 'Deleting…' : 'Delete account and all data'}
+          variant="ghost"
+          onPress={confirmDelete}
+          disabled={!!busy}
+          textColor={colors.danger}
+          style={{ borderColor: colors.danger + '66' }}
+        />
+      ) : null}
     </Screen>
   );
 }

@@ -18,7 +18,6 @@ export const DEFAULT_PLAN: FeedingPlan = {
 
 export const DEFAULT_SETTINGS: Settings = {
   units: { volume: 'ml', weight: 'kg', length: 'cm' },
-  autoBackup: false,
   onboarded: false,
   disclaimerAccepted: false,
 };

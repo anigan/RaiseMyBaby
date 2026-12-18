@@ -6,7 +6,8 @@ import { Button, Card, Disclaimer, H1, H2, Muted, P, Screen } from '@/components
 import { UnitsPicker } from '@/components/UnitsPicker';
 import type { Baby } from '@/lib/types';
 import { withPlan } from '@/lib/feedingGuide';
-import { driveConfigured, importFromFile, restoreFromDrive } from '@/services/backup';
+import { useAuth } from '@/services/auth';
+import { importFromFile } from '@/services/backup';
 import { ensureNotificationPermission } from '@/services/notifications';
 import { schedulePlanReview } from '@/services/reminders';
 import { useStore } from '@/store';
@@ -27,10 +28,12 @@ export default function Onboarding() {
     router.replace('/');
   };
 
-  const restore = async (from: 'drive' | 'file') => {
+  const firstName = useAuth((s) => s.user?.name?.split(' ')[0]);
+
+  const restore = async () => {
     setBusy(true);
     try {
-      const ok = from === 'drive' ? (await restoreFromDrive(), true) : await importFromFile();
+      const ok = await importFromFile();
       if (ok) {
         await ensureNotificationPermission();
         router.replace('/');
@@ -47,17 +50,16 @@ export default function Onboarding() {
       <Screen>
         <View style={{ alignItems: 'center', marginTop: space.xl }}>
           <Text style={{ fontSize: 88 }}>👶🍼</Text>
-          <H1 style={{ textAlign: 'center', marginTop: space.md }}>RaiseMyBaby</H1>
-          <Muted style={{ textAlign: 'center' }}>Feeds, diapers, growth & vaccines — all in one cosy place.</Muted>
+          <H1 style={{ textAlign: 'center', marginTop: space.md }}>{firstName ? `Welcome, ${firstName}!` : 'Welcome!'}</H1>
+          <Muted style={{ textAlign: 'center' }}>Let&apos;s set things up. It takes about a minute.</Muted>
         </View>
         <Card color={colors.mintSoft}>
-          <H2>🔒 Your data stays with you</H2>
-          <P>Everything is stored on this phone. You can optionally back up to your own Google Drive.</P>
+          <H2>☁️ Saved to your account</H2>
+          <P>Everything you log is synced to your Google account. Sign in on any phone and it all comes back.</P>
         </Card>
         <Disclaimer />
         <Button title="I understand — let's start" onPress={() => setStep(1)} />
-        <Button title="Restore from Google Drive" variant="soft" icon="☁️" disabled={busy || !driveConfigured()} onPress={() => restore('drive')} />
-        <Button title="Restore from a backup file" variant="ghost" icon="📁" disabled={busy} onPress={() => restore('file')} />
+        <Button title="Import an old backup file" variant="ghost" icon="📁" disabled={busy} onPress={restore} />
       </Screen>
     );
   }

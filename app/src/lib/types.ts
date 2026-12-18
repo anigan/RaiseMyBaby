@@ -144,10 +144,8 @@ export interface Units {
 export interface Settings {
   units: Units;
   activeBabyId?: string;
+  /** Device-local: id of the RaiseMyBaby calendar on this phone. Never synced. */
   calendarId?: string;
-  lastBackupAt?: string;
-  backupAccount?: string;
-  autoBackup: boolean;
   onboarded: boolean;
   disclaimerAccepted: boolean;
 }

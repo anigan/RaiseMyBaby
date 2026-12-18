@@ -16,6 +16,10 @@ interface State extends AppData {
   /** Removes a baby and every record that belongs to it; returns what was removed for side-effect cleanup. */
   removeBaby: (id: string) => { diapers: DiaperLog[]; vaccines: Vaccine[] };
   replaceAll: (data: AppData) => void;
+  /** Firebase uid of the account this phone's cached data belongs to (undefined = pre-sync local data). */
+  ownerUid?: string;
+  /** Wipes everything cached on this phone (used on sign-out and when a different account signs in). */
+  resetLocal: () => void;
 }
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -57,12 +61,17 @@ export const useStore = create<State>()(
         return removed;
       },
       replaceAll: (data) => set({ ...data }),
+      ownerUid: undefined,
+      resetLocal: () => set({ ...EMPTY_DATA, settings: { ...DEFAULT_SETTINGS }, ownerUid: undefined }),
     }),
     {
       name: 'rmb-state',
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => Storage),
-      partialize: (s): AppData => ({
+      // v1 → v2: Google Drive backup settings were removed; the extra keys are simply ignored.
+      migrate: (persisted) => persisted as AppData,
+      partialize: (s): AppData & { ownerUid?: string } => ({
+        ownerUid: s.ownerUid,
         babies: s.babies,
         feeds: s.feeds,
         pumps: s.pumps,
@@ -72,8 +81,10 @@ export const useStore = create<State>()(
         settings: s.settings,
       }),
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<AppData>;
-        return { ...current, ...p, settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) } };
+        const p = (persisted ?? {}) as Partial<AppData> & { ownerUid?: string };
+        const { lastBackupAt: _l, backupAccount: _b, autoBackup: _a, ...settings } = (p.settings ?? {}) as Partial<Settings> &
+          Record<'lastBackupAt' | 'backupAccount' | 'autoBackup', unknown>;
+        return { ...current, ...p, settings: { ...DEFAULT_SETTINGS, ...settings } };
       },
       onRehydrateStorage: () => () => useStore.setState({ hydrated: true }),
     },

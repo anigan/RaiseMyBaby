@@ -1,7 +1,9 @@
 # RaiseMyBaby 🍼
 
-A cute, offline-first Android app for tracking a newborn's feeds, pumping, diapers, growth and vaccinations.
-All data stays on the phone, with optional backup to the parent's own Google Drive (a private app folder).
+A cute Android app for tracking a newborn's feeds, pumping, diapers, growth and vaccinations.
+Parents sign in with Google and everything syncs to their account (Firebase Auth + Cloud Firestore), so they can
+switch phones and their data comes straight back. It still works fully offline: Firestore's on-device cache keeps
+reads instant and queues writes until the phone is back online.
 
 Package: `com.raisemybaby.com` · Expo SDK 57 · React Native 0.86 · TypeScript · Expo Router
 
@@ -22,7 +24,7 @@ Package: `com.raisemybaby.com` · Expo SDK 57 · React Native 0.86 · TypeScript
   - Manual entry.
 - **Guide:** 41 offline, searchable articles (starting solids, burping, holds, the startle reflex, sleep, teething, potty training and more), with age-based suggestions.
 - **Units:** ml or oz, kg or lb+oz, and cm or in, set independently.
-- **Backup:** Google Drive backup and restore, auto-backup, and a backup file you can export and import.
+- **Account & sync:** Google sign-in, real-time cloud sync across phones, offline support, a sync status badge, export/import of a backup file, and in-app account deletion.
 
 ## Develop
 
@@ -47,24 +49,40 @@ eas build -p android --profile production        # signed .aab for Google Play
 eas submit -p android --profile production       # uploads to the internal track
 ```
 
-## Google Drive backup setup
+## Firebase setup (Google sign-in + cloud sync)
 
-1. In Google Cloud Console, create a project and **enable the Google Drive API**.
-2. Configure the OAuth consent screen with the scope `https://www.googleapis.com/auth/drive.appdata`. This is a non-sensitive scope, so no verification is needed.
-3. Create the OAuth clients:
-   - **Web application** client: its ID becomes `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`.
-   - **Android** clients with package `com.raisemybaby.com`, one for each SHA-1:
-     - The EAS upload key, from `eas credentials`.
-     - The **Play App Signing** key, from Play Console → App integrity.
-4. Set the variable for builds: `eas env:create --name EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID --value <id> --environment production` (repeat for the preview environment).
+The app won't build until these are in place.
 
-Without the variable the Drive section is hidden and you can only back up to a file.
+1. **Create a Firebase project** at https://console.firebase.google.com (the free Spark plan is enough; photos are stored inside Firestore, not Cloud Storage).
+2. **Add an Android app** with package name `com.raisemybaby.com`.
+3. **Add SHA-1 fingerprints** to that Android app (Project settings → Your apps), one for each signing key:
+   - The EAS keys: run `eas credentials -p android` and copy the SHA-1 for each build profile you use.
+   - The **Play App Signing** key: Play Console → Test and release → App integrity.
+   - For local `expo run:android` builds, the debug keystore: `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`.
+4. **Enable Google sign-in:** Authentication → Sign-in method → Google → Enable (set a support email).
+5. **Create the database:** Firestore Database → Create database (production mode, pick a region close to your users).
+6. **Publish the security rules** in `firestore.rules` (each user can only read and write `users/{their uid}`): paste them into Firestore → Rules, or run `npx firebase-tools deploy --only firestore:rules`.
+7. **Download `google-services.json`** (after adding the SHA-1s, so it includes the OAuth clients) and save it as `app/google-services.json`. It is not a secret and can be committed.
+8. **Set the web client ID.** In `google-services.json`, find the `oauth_client` entry with `"client_type": 3` (or Authentication → Google → Web SDK configuration). Then:
+   - Local: copy `.env.example` to `.env` and fill in `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`.
+   - EAS: `eas env:create --name EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID --value <id> --environment production` (repeat for `preview` and `development`).
+9. **Rebuild the dev client** (`eas build -p android --profile development`): Firebase adds native code, so an old dev client won't work.
+
+If sign-in fails with `DEVELOPER_ERROR`, a SHA-1 is missing or `google-services.json` is out of date.
+
+### How sync works
+
+- Data lives at `users/{uid}` (settings) and `users/{uid}/{babies|feeds|pumps|diapers|growth|vaccines}/{id}`, one document per record. Diaper photos are shrunk to about 1280 px and stored as `users/{uid}/photos/{file}`.
+- Reminder and calendar ids are device-specific and never synced; each phone rebuilds its own reminders when data arrives.
+- The first time someone signs in on a phone that already has data from an older version, that data is uploaded and merged into their account.
+- Signing out clears the phone. Signing in again (on any phone) brings everything back.
+- Android Auto Backup to Google Drive is turned off (`allowBackup: false`); the cloud account is the backup.
 
 ## Google Play checklist
 
 - [ ] Fill in the **Data safety** form:
-  - No data is collected or shared; everything is stored on the device.
-  - Optional backup goes to the user's own Google Drive.
+  - Collected: name, email and user ID (from Google sign-in, for account management) and app activity/health-related info the parent enters about their baby (for app functionality). Not shared, encrypted in transit, and users can delete it (Settings → Delete account).
+- [ ] Add the account deletion URL/instructions in Play Console → App content → Data deletion (the in-app option is Settings → Delete account and all data).
 - [ ] Publish a privacy policy URL. A template is below.
 - [ ] Complete the **Exact alarm** declaration for `SCHEDULE_EXACT_ALARM`: time-critical feed and pumping reminders the user sets.
 - [ ] Health apps declaration: this is a "baby care tracker", not a medical device. In-app disclaimers are shown.
@@ -74,9 +92,11 @@ Without the variable the Drive section is hidden and you can only back up to a f
 
 ### Privacy policy (template)
 
-> RaiseMyBaby stores everything you enter (baby profiles, feeds, diapers, photos, growth and vaccines) only on your device. We have no servers and collect no analytics.
+> RaiseMyBaby asks you to sign in with Google. We receive your name, email address and profile photo to identify your account.
 >
-> If you turn on Google Drive backup, a copy is saved to a hidden app folder in **your** Google Drive. Only this app can see that folder, and you can delete it at any time from Drive → Settings → Manage apps.
+> Everything you enter (baby profiles, feeds, diapers, photos, growth and vaccines) is stored in Google Cloud Firestore under your account so it syncs across your phones. Only you can access it. We collect no analytics and show no ads.
+>
+> You can delete your account and all of its data at any time from Settings → Delete account and all data.
 >
 > Prescription scans are processed on-device. Camera, calendar and notification permissions are used only for the features that request them.
 >
